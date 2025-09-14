@@ -1,0 +1,213 @@
+<!--
+Simple Endless Runner Game
+Single-file HTML/CSS/JS. Paste into a file named `runner.html` and open in a browser.
+Controls:
+ - Space / Up Arrow / Tap screen: Jump
+ - Left/Right to duck (optional)
+Features:
+ - Player that runs and jumps
+ - Obstacles that spawn and speed up over time
+ - Score and high score (localStorage)
+ - Pause / Restart
+Designed to be easy to read and modify.
+--><!doctype html>
+
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Endless Runner</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    html,body{height:100%;margin:0;background:#87ceeb;}
+    #gameWrap{display:flex;align-items:center;justify-content:center;height:100vh;padding:20px;box-sizing:border-box}
+    canvas{background:linear-gradient(#87ceeb 60%, #6ec06e 60%);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+    .ui{position:absolute;left:20px;top:20px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.4)}
+    .ui .score{font-size:18px;font-weight:700}
+    .bottom-controls{position:fixed;right:20px;bottom:20px;color:#fff}
+    button{padding:8px 12px;border-radius:8px;border:none;background:#fff;color:#333;cursor:pointer}
+    .hint{position:fixed;left:50%;transform:translateX(-50%);bottom:28px;color:#fff;font-weight:600}
+  </style>
+</head>
+<body>
+  <div id="gameWrap">
+    <canvas id="game" width="900" height="360"></canvas>
+    <div class="ui" id="ui">
+      <div class="score">Score: <span id="score">0</span></div>
+      <div>High: <span id="high">0</span></div>
+    </div>
+    <div class="bottom-controls">
+      <button id="pauseBtn">Pause</button>
+      <button id="restartBtn">Restart</button>
+    </div>
+    <div class="hint">Press Space or Tap to jump</div>
+  </div>  <script>
+  // Basic endless runner in plain JS
+  (function(){
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    // Game state
+    let running = true;
+    let score = 0;
+    let high = Number(localStorage.getItem('runner_high') || 0);
+    document.getElementById('high').textContent = high;
+
+    // Player
+    const player = {
+      x: 80,
+      y: H - 80,
+      w: 36,
+      h: 48,
+      vy: 0,
+      gravity: 0.9,
+      jumpStrength: -15,
+      onGround: true,
+      color: '#222'
+    };
+
+    // Ground
+    const ground = {
+      y: H - 40
+    };
+
+    // Obstacles
+    let obstacles = [];
+    let spawnTimer = 0;
+    let spawnInterval = 90; // frames
+    let speed = 4; // base scroll speed
+    let difficultyTimer = 0;
+
+    // Input
+    let keys = {};
+    window.addEventListener('keydown', e => { keys[e.code] = true; if(['Space','ArrowUp'].includes(e.code)) e.preventDefault(); });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+    // Touch support
+    canvas.addEventListener('touchstart', e => { e.preventDefault(); jump(); });
+    canvas.addEventListener('mousedown', () => jump());
+
+    function jump(){
+      if(player.onGround){ player.vy = player.jumpStrength; player.onGround = false; }
+    }
+
+    // Pause / Restart
+    document.getElementById('pauseBtn').addEventListener('click', () => { running = !running; document.getElementById('pauseBtn').textContent = running ? 'Pause' : 'Resume'; if(running) requestAnimationFrame(loop); });
+    document.getElementById('restartBtn').addEventListener('click', () => { reset(); });
+
+    function reset(){
+      score = 0; obstacles = []; spawnTimer = 0; spawnInterval = 90; speed = 4; difficultyTimer = 0;
+      player.y = H - 80; player.vy = 0; player.onGround = true;
+      running = true; document.getElementById('pauseBtn').textContent = 'Pause';
+      requestAnimationFrame(loop);
+    }
+
+    // Obstacle factory
+    function spawnObstacle(){
+      const h = 24 + Math.random()*48;
+      const w = 18 + Math.random()*36;
+      obstacles.push({x: W + 10, y: ground.y - h, w, h, passed:false});
+    }
+
+    function update(){
+      // Input based jump
+      if(keys['Space'] || keys['ArrowUp']) jump();
+
+      // Physics
+      player.vy += player.gravity;
+      player.y += player.vy;
+      if(player.y + player.h >= ground.y){ player.y = ground.y - player.h; player.vy = 0; player.onGround = true; }
+
+      // Spawn obstacles
+      spawnTimer++;
+      difficultyTimer++;
+      if(spawnTimer >= spawnInterval){ spawnObstacle(); spawnTimer = 0; }
+
+      // Increase difficulty slowly
+      if(difficultyTimer % 600 === 0){ speed += 0.6; if(spawnInterval > 45) spawnInterval -= 6; }
+
+      // Move obstacles
+      for(let i = obstacles.length-1; i >= 0; i--){
+        const o = obstacles[i];
+        o.x -= speed;
+        // collision
+        if(rectIntersect(player, o)){
+          // hit
+          running = false;
+          // update high score
+          if(score > high){ high = score; localStorage.setItem('runner_high', high); document.getElementById('high').textContent = high; }
+        }
+        // scoring when obstacle passes player
+        if(!o.passed && o.x + o.w < player.x){ score += 10; o.passed = true; document.getElementById('score').textContent = score; }
+        // remove offscreen
+        if(o.x + o.w < -50) obstacles.splice(i,1);
+      }
+
+      // simple ground parallax handled in render
+    }
+
+    function rectIntersect(a,b){
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function render(){
+      // clear
+      ctx.clearRect(0,0,W,H);
+
+      // sky gradient
+      const g = ctx.createLinearGradient(0,0,0,H);
+      g.addColorStop(0,'#87ceeb');
+      g.addColorStop(0.6,'#6ec06e');
+      ctx.fillStyle = g;
+      ctx.fillRect(0,0,W,H);
+
+      // sun
+      ctx.fillStyle = 'rgba(255,240,80,0.95)';
+      ctx.beginPath(); ctx.arc(W-80,60,32,0,Math.PI*2); ctx.fill();
+
+      // ground
+      ctx.fillStyle = '#2e8b57';
+      ctx.fillRect(0, ground.y, W, H-ground.y);
+
+      // moving ground lines for parallax
+      const lines = Math.floor(W/40);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 2;
+      for(let i=0;i<lines;i++){
+        const x = ((i*40 + (Date.now()/10 * speed/4)) % (W+40)) - 40;
+        ctx.beginPath(); ctx.moveTo(x, ground.y+6); ctx.lineTo(x+20, ground.y+6); ctx.stroke();
+      }
+
+      // player (simple rectangle with eye)
+      ctx.fillStyle = player.color; ctx.fillRect(player.x, player.y, player.w, player.h);
+      ctx.fillStyle = '#fff'; ctx.fillRect(player.x + player.w - 10, player.y + 10, 6,6);
+
+      // obstacles
+      for(const o of obstacles){
+        ctx.fillStyle = '#8b0000';
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+        // detail
+        ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(o.x+4, o.y+4, o.w-8, Math.min(10, o.h-8));
+      }
+
+      // HUD overlay (score already in DOM)
+      if(!running){
+        ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0,0,W,H);
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '28px system-ui';
+        ctx.fillText('Game Over', W/2, H/2 - 8);
+        ctx.font = '16px system-ui';
+        ctx.fillText('Press Restart to play again', W/2, H/2 + 20);
+      }
+    }
+
+    function loop(){
+      if(running){ update(); render(); requestAnimationFrame(loop); }
+      else { render(); }
+    }
+
+    // start
+    document.getElementById('score').textContent = score;
+    requestAnimationFrame(loop);
+  })();
+  </script></body>
+</html>
